@@ -98,7 +98,7 @@ export default function FacultyDashboard() {
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' } | null>(null)
 
   const showToast = (message: string, type: 'success' | 'error' | 'warning') => {
-    setToast({ message, type })
+    setToast({ message, type })                                                                                                                                                                                                                                                                 
     setTimeout(() => setToast(null), 4000)
   }
 

@@ -1,36 +1,24 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
-
-## Getting Started
-
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+SkillGraph is a university-focused platform that replaces static CGPA with a dynamic,
+proof-based skill profile
+By utilizing AI-driven verification and a graph-based data
+architecture, it provides recruiters with a "Trust Ledger" of student capabilities
+Problem & Market Fit
+● The CGPA Fallacy: Traditional grades fail to reflect practical problem-solving and
+industry readiness
+● The Trust Deficit: Recruiters frequently distrust self-reported resumes and lack efficient
+ways to verify student claims
+● Institutional Gap: Universities cannot effectively showcase the tangible outcomes of
+their curriculum
+Universities rely heavily on CGPA, which fails to reflect practical ability, problem-solving skills, and
+industry readiness. Recruiters distrust resumes, students lack clarity on their strengths, and
+institutions cannot showcase true outcomes
+System Architecture (High-Level)
+Frontend: Web dashboard
+Backend: REST APIs, role-based access
+Database: Skill graph storage
+AI Layer: Skill extraction & suggestions
+Future Scope
+• University outcome analytics
+• Internship and job matching
+• Integration with GitHub & MOOCs
+• Enterprise hiring dashboards
