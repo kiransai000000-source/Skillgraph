@@ -169,7 +169,8 @@ export default function StudentDashboard() {
         const verificationsData = (verificationsResult.data as SkillVerification[]) || []
         const pendingData = pendingResult.data || []
 
-        setVerifiedSkillsCount(verificationsData.length)
+        const approvedCount = allRequests.filter((r: any) => r.status === 'approved').length
+        setVerifiedSkillsCount(approvedCount)
         setPendingRequestsCount(pendingData.length)
 
         const verifiedProjectSkillIds = new Set(verificationsData.map((v) => v.project_skill_id))
@@ -196,16 +197,20 @@ export default function StudentDashboard() {
           }))
         )
 
-        const pendingProjectIds = new Set(pendingData.map((r: any) => r.project_id))
-        const statusMap: Record<string, 'verified' | 'pending' | 'not_requested'> = {}
-        for (const project of projectsData || []) {
-          const projectSkills = typedProjectSkills.filter((ps) => ps.project_id === project.id)
-          const hasVerified = projectSkills.some((ps) => verifiedProjectSkillIds.has(ps.id))
-          if (hasVerified) statusMap[project.id] = 'verified'
-          else if (pendingProjectIds.has(project.id)) statusMap[project.id] = 'pending'
-          else statusMap[project.id] = 'not_requested'
-        }
-        setProjectVerificationStatus(statusMap)
+            const allRequestsResult = await supabase
+              .from('verification_requests')
+              .select('*')
+              .eq('student_id', user.id)
+
+            const allRequests = allRequestsResult.data || []
+            const statusMap: Record<string, 'verified' | 'pending' | 'not_requested'> = {}
+            for (const project of projectsData || []) {
+              const req = allRequests.find((r: any) => r.project_id === project.id)
+              if (req?.status === 'approved') statusMap[project.id] = 'verified'
+              else if (req?.status === 'pending') statusMap[project.id] = 'pending'
+              else statusMap[project.id] = 'not_requested'
+            }
+            setProjectVerificationStatus(statusMap)
 
       } else {
         const { data: pendingData } = await supabase

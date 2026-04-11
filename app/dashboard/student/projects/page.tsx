@@ -31,6 +31,7 @@ interface VerificationRequest {
   id: string
   project_id: string
   student_id: string
+  faculty_id: string | null
   status: string
 }
 
@@ -43,13 +44,20 @@ interface Student {
   trust_score: number
 }
 
+interface Faculty {
+  id: string
+  full_name: string
+  department: string
+  university: string
+  designation: string
+}
+
 type VerificationStatus = 'approved' | 'pending' | 'not_requested'
 
 const navLinks = [
   {
     href: '/dashboard/student',
     label: 'Dashboard',
-    active: false,
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
@@ -69,7 +77,6 @@ const navLinks = [
   {
     href: '/dashboard/student/skills',
     label: 'My Skills',
-    active: false,
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
@@ -79,7 +86,6 @@ const navLinks = [
   {
     href: '/dashboard/student/profile',
     label: 'Profile',
-    active: false,
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -104,7 +110,7 @@ function StatusBadge({ status }: { status: VerificationStatus }) {
 
 function Toast({ message, type }: { message: string; type: 'success' | 'error' }) {
   return (
-    <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-sm transition-all duration-300 ${
+    <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-sm ${
       type === 'success'
         ? 'bg-green-500/10 border-green-500/30 text-green-400'
         : 'bg-red-500/10 border-red-500/30 text-red-400'
@@ -138,6 +144,7 @@ export default function StudentProjectsPage() {
   const [currentUser, setCurrentUser] = useState<Student | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
 
+  // Form state
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [githubUrl, setGithubUrl] = useState('')
@@ -146,6 +153,13 @@ export default function StudentProjectsPage() {
   const [skillSearch, setSkillSearch] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
+
+  // Faculty modal state
+  const [showFacultyModal, setShowFacultyModal] = useState(false)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [facultyList, setFacultyList] = useState<Faculty[]>([])
+  const [facultyLoading, setFacultyLoading] = useState(false)
+  const [verificationMessage, setVerificationMessage] = useState('')
 
   const showToast = (message: string, type: 'success' | 'error') => {
     setToast({ message, type })
@@ -241,16 +255,17 @@ export default function StudentProjectsPage() {
 
     try {
       const { data: newProject, error: pe } = await supabase
-  .from('projects')
-  .insert({
-    student_id: userId,
-    title: title.trim(),
-    description: description.trim(),
-    github_repo_url: githubUrl.trim() || null,   // changed
-    status: 'active',
-  })
-  .select()
-  .single()
+        .from('projects')
+        .insert({
+          student_id: userId,
+          title: title.trim(),
+          description: description.trim(),
+          github_url: githubUrl.trim() || null,
+          status: 'active',
+        })
+        .select()
+        .single()
+
       if (pe) throw pe
 
       const { error: se } = await supabase
@@ -259,7 +274,7 @@ export default function StudentProjectsPage() {
 
       if (se) throw se
 
-      showToast('Project added successfully!', 'success')
+      showToast('Project added successfully! 🎉', 'success')
       resetForm()
       setView('list')
       await fetchData(userId)
@@ -270,16 +285,53 @@ export default function StudentProjectsPage() {
     }
   }
 
-  const handleRequestVerification = async (projectId: string) => {
-    if (!userId) return
-    setRequestingId(projectId)
+  const openFacultyModal = async (projectId: string) => {
+    setSelectedProjectId(projectId)
+    setShowFacultyModal(true)
+    setFacultyLoading(true)
+    const { data } = await supabase
+      .from('faculty')
+      .select('id, full_name, department, university, designation')
+    setFacultyList(data || [])
+    setFacultyLoading(false)
+  }
+
+  const handleRequestVerification = async (facultyId: string) => {
+    if (!userId || !selectedProjectId) return
+    setRequestingId(selectedProjectId)
     try {
+      // Check if request already exists
+      const existing = verificationRequests.find(
+        (v) => v.project_id === selectedProjectId && v.faculty_id === facultyId
+      )
+      if (existing) {
+        showToast('You already sent a request to this faculty member.', 'error')
+        return
+      }
+
       const { error } = await supabase
         .from('verification_requests')
-        .insert({ project_id: projectId, student_id: userId, status: 'pending' })
+        .insert({
+          project_id: selectedProjectId,
+          student_id: userId,
+          faculty_id: facultyId,
+          status: 'pending',
+          message: verificationMessage.trim() || null,
+        })
 
       if (error) throw error
-      showToast('Verification request sent! Faculty will review soon.', 'success')
+
+      // Create notification for faculty
+      await supabase.from('notifications').insert({
+        user_id: facultyId,
+        type: 'verification_request',
+        message: `${currentUser?.full_name} requested verification for a project.`,
+      })
+
+      showToast('Verification request sent to faculty! ✅', 'success')
+      setShowFacultyModal(false)
+      setVerificationMessage('')
+      setSelectedProjectId(null)
       await fetchData(userId)
     } catch (err: unknown) {
       showToast((err as Error).message || 'Failed to send request', 'error')
@@ -319,6 +371,124 @@ export default function StudentProjectsPage() {
         <div className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
+      {/* Faculty Selection Modal */}
+      {showFacultyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#0a0a0a] border border-[#1a1a1a] rounded-2xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h3 className="text-lg font-bold text-white">Request Verification</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Select a faculty member to verify your project
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowFacultyModal(false)
+                  setVerificationMessage('')
+                  setSelectedProjectId(null)
+                }}
+                className="text-gray-500 hover:text-white transition-colors"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Project being verified */}
+            {selectedProjectId && (
+              <div className="mb-4 p-3 bg-[#111] border border-[#1a1a1a] rounded-xl">
+                <p className="text-xs text-gray-500 mb-0.5">Requesting verification for</p>
+                <p className="text-sm text-white font-medium">
+                  {projects.find((p) => p.id === selectedProjectId)?.title}
+                </p>
+                {projects.find((p) => p.id === selectedProjectId)?.github_url && (
+                  <p className="text-xs text-green-400 mt-0.5 truncate">
+                    {projects.find((p) => p.id === selectedProjectId)?.github_url}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {facultyLoading ? (
+              <div className="flex items-center justify-center py-10">
+                <div className="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : facultyList.length === 0 ? (
+              <div className="text-center py-10">
+                <span className="text-5xl mb-3 block">⏳</span>
+                <p className="text-white font-medium">No faculty registered yet</p>
+                <p className="text-gray-500 text-sm mt-1 max-w-xs mx-auto">
+                  Waiting for professors to register on SkillGraph. Check back soon.
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-gray-500 mb-2 uppercase tracking-wider">
+                  {facultyList.length} faculty available
+                </p>
+                <div className="space-y-2 max-h-52 overflow-y-auto mb-4 pr-1">
+                  {facultyList.map((faculty) => {
+                    const alreadySent = verificationRequests.some(
+                      (v) => v.project_id === selectedProjectId && v.faculty_id === faculty.id
+                    )
+                    return (
+                      <button
+                        key={faculty.id}
+                        onClick={() => !alreadySent && handleRequestVerification(faculty.id)}
+                        disabled={alreadySent || requestingId === selectedProjectId}
+                        className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-all text-left group ${
+                          alreadySent
+                            ? 'border-[#1a1a1a] opacity-50 cursor-not-allowed'
+                            : 'border-[#1a1a1a] hover:border-green-500/30 hover:bg-green-500/5 cursor-pointer'
+                        }`}
+                      >
+                        <div className="w-9 h-9 rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center text-green-400 font-bold text-sm shrink-0">
+                          {faculty.full_name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-white group-hover:text-green-400 transition-colors truncate">
+                            {faculty.full_name}
+                          </p>
+                          <p className="text-xs text-gray-500 truncate">
+                            {faculty.designation} · {faculty.department}
+                          </p>
+                          <p className="text-xs text-gray-600 truncate">{faculty.university}</p>
+                        </div>
+                        {alreadySent ? (
+                          <span className="text-xs text-yellow-400 shrink-0">Sent</span>
+                        ) : requestingId === selectedProjectId ? (
+                          <div className="w-4 h-4 border border-green-400 border-t-transparent rounded-full animate-spin shrink-0" />
+                        ) : (
+                          <svg className="w-4 h-4 text-gray-600 group-hover:text-green-400 transition-colors shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                          </svg>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1.5 uppercase tracking-wider">
+                    Message to faculty (optional)
+                  </label>
+                  <textarea
+                    value={verificationMessage}
+                    onChange={(e) => setVerificationMessage(e.target.value)}
+                    placeholder="e.g. This is my Web Dev course project from last semester..."
+                    rows={3}
+                    className="w-full px-3 py-2.5 bg-black border border-[#1a1a1a] rounded-lg text-white placeholder-gray-600 text-sm focus:outline-none focus:border-green-500 transition-colors resize-none"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sidebar */}
       <aside className={`fixed top-0 left-0 h-full w-60 bg-[#030303] border-r border-[#1a1a1a] z-50 flex flex-col transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="p-5 border-b border-[#1a1a1a]">
           <div className="flex items-center gap-2.5">
@@ -378,6 +548,7 @@ export default function StudentProjectsPage() {
         </div>
       </aside>
 
+      {/* Main */}
       <div className="lg:pl-60">
         <header className="sticky top-0 z-30 bg-black/80 backdrop-blur-md border-b border-[#1a1a1a] px-4 lg:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -413,6 +584,7 @@ export default function StudentProjectsPage() {
 
         <main className="p-4 lg:p-8">
 
+          {/* LIST VIEW */}
           {view === 'list' && (
             <>
               <div className="mb-8">
@@ -437,7 +609,7 @@ export default function StudentProjectsPage() {
                   <div className="text-center">
                     <h2 className="text-xl font-bold text-white mb-2">No projects yet</h2>
                     <p className="text-gray-500 text-sm max-w-sm">
-                      Add your first project to start building your verified skill profile and get discovered by recruiters
+                      Add your first project to start building your verified skill profile
                     </p>
                   </div>
                   <button
@@ -455,7 +627,6 @@ export default function StudentProjectsPage() {
                   {projects.map((project) => {
                     const status = getStatus(project.id)
                     const skills = projectSkillsMap[project.id] || []
-                    const isRequesting = requestingId === project.id
                     const githubLink = project.github_url
 
                     return (
@@ -475,12 +646,7 @@ export default function StudentProjectsPage() {
                         </p>
 
                         {githubLink ? (
-                          
-                            <a href={githubLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 text-xs text-gray-400 hover:text-white mb-4 transition-colors w-fit"
-                          >
+                          <a href={githubLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-xs text-gray-400 hover:text-white mb-4 transition-colors w-fit">
                             <svg className="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 24 24">
                               <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
                             </svg>
@@ -493,10 +659,7 @@ export default function StudentProjectsPage() {
                         {skills.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 mb-4">
                             {skills.map((skill) => (
-                              <span
-                                key={skill.id}
-                                className="px-2.5 py-0.5 bg-[#111] border border-[#1a1a1a] text-gray-400 text-xs rounded-full"
-                              >
+                              <span key={skill.id} className="px-2.5 py-0.5 bg-[#111] border border-[#1a1a1a] text-gray-400 text-xs rounded-full">
                                 {skill.name}
                               </span>
                             ))}
@@ -511,22 +674,17 @@ export default function StudentProjectsPage() {
                           </span>
                           {status === 'not_requested' && (
                             <button
-                              onClick={() => handleRequestVerification(project.id)}
-                              disabled={isRequesting}
-                              className="flex items-center gap-1.5 text-xs text-green-400 border border-green-500/25 hover:bg-green-500/10 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                              onClick={() => openFacultyModal(project.id)}
+                              className="flex items-center gap-1.5 text-xs text-green-400 border border-green-500/25 hover:bg-green-500/10 px-3 py-1.5 rounded-lg transition-colors"
                             >
-                              {isRequesting ? (
-                                <div className="w-3 h-3 border border-green-400 border-t-transparent rounded-full animate-spin" />
-                              ) : (
-                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                              )}
-                              {isRequesting ? 'Sending...' : 'Request Verification'}
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              Request Verification
                             </button>
                           )}
                           {status === 'pending' && (
-                            <span className="text-xs text-yellow-400/70">Awaiting review</span>
+                            <span className="text-xs text-yellow-400/70">Awaiting faculty review</span>
                           )}
                           {status === 'approved' && (
                             <span className="text-xs text-green-400/70">Faculty verified ✓</span>
@@ -540,17 +698,15 @@ export default function StudentProjectsPage() {
             </>
           )}
 
+          {/* ADD PROJECT VIEW */}
           {view === 'add' && (
             <div className="max-w-2xl mx-auto">
               <div className="mb-8">
                 <h1 className="text-2xl font-bold text-white">Add New Project</h1>
-                <p className="text-gray-500 mt-1 text-sm">
-                  Fill in the details below to add a project to your portfolio
-                </p>
+                <p className="text-gray-500 mt-1 text-sm">Fill in the details below to add a project to your portfolio</p>
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-6">
-
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
                     Project Title <span className="text-red-400">*</span>
@@ -567,8 +723,7 @@ export default function StudentProjectsPage() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    GitHub Repository URL
-                    <span className="text-gray-600 font-normal ml-1">(optional)</span>
+                    GitHub Repository URL <span className="text-gray-600 font-normal">(optional)</span>
                   </label>
                   <div className="relative">
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">
@@ -588,8 +743,7 @@ export default function StudentProjectsPage() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Live Demo URL
-                    <span className="text-gray-600 font-normal ml-1">(optional)</span>
+                    Live Demo URL <span className="text-gray-600 font-normal">(optional)</span>
                   </label>
                   <div className="relative">
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600">
@@ -637,7 +791,6 @@ export default function StudentProjectsPage() {
                       </span>
                     )}
                   </div>
-
                   <div className="relative mb-3">
                     <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -650,7 +803,6 @@ export default function StudentProjectsPage() {
                       className="w-full pl-9 pr-4 py-2.5 bg-[#0a0a0a] border border-[#1a1a1a] rounded-lg text-white placeholder-gray-600 text-sm focus:outline-none focus:border-green-500 transition-colors"
                     />
                   </div>
-
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
                     {filteredSkills.map((skill) => {
                       const selected = selectedSkills.includes(skill.id)
@@ -659,15 +811,13 @@ export default function StudentProjectsPage() {
                           key={skill.id}
                           type="button"
                           onClick={() => toggleSkill(skill.id)}
-                          className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all duration-150 text-left ${
+                          className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all text-left ${
                             selected
                               ? 'bg-green-500/10 border-green-500/40 text-green-400'
                               : 'bg-black border-[#1a1a1a] text-gray-400 hover:border-[#333] hover:text-gray-200'
                           }`}
                         >
-                          <span className={`w-4 h-4 rounded border shrink-0 flex items-center justify-center transition-all ${
-                            selected ? 'bg-green-500 border-green-500' : 'border-[#333]'
-                          }`}>
+                          <span className={`w-4 h-4 rounded border shrink-0 flex items-center justify-center transition-all ${selected ? 'bg-green-500 border-green-500' : 'border-[#333]'}`}>
                             {selected && (
                               <svg className="w-3 h-3 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
@@ -679,33 +829,22 @@ export default function StudentProjectsPage() {
                       )
                     })}
                   </div>
-
                   {selectedSkills.length > 0 && (
                     <div className="mt-3 p-3 bg-[#0a0a0a] border border-[#1a1a1a] rounded-xl">
-                      <p className="text-xs text-gray-500 mb-2">Selected skills:</p>
+                      <p className="text-xs text-gray-500 mb-2">Selected:</p>
                       <div className="flex flex-wrap gap-1.5">
                         {selectedSkills.map((id) => {
                           const skill = allSkills.find((s) => s.id === id)
                           return skill ? (
-                            <span
-                              key={id}
-                              className="flex items-center gap-1 px-2.5 py-1 bg-green-500/10 border border-green-500/20 text-green-400 text-xs rounded-full"
-                            >
+                            <span key={id} className="flex items-center gap-1 px-2.5 py-1 bg-green-500/10 border border-green-500/20 text-green-400 text-xs rounded-full">
                               {skill.name}
-                              <button
-                                type="button"
-                                onClick={() => toggleSkill(id)}
-                                className="text-green-500/60 hover:text-green-400 ml-0.5"
-                              >
-                                x
-                              </button>
+                              <button type="button" onClick={() => toggleSkill(id)} className="text-green-500/60 hover:text-green-400 ml-0.5">×</button>
                             </span>
                           ) : null
                         })}
                       </div>
                     </div>
                   )}
-
                   {errors.skills && <p className="text-red-400 text-xs mt-1.5">{errors.skills}</p>}
                 </div>
 
@@ -730,14 +869,12 @@ export default function StudentProjectsPage() {
                     )}
                   </button>
                   <p className="text-center text-xs text-gray-600 mt-3">
-                    After adding, you can request faculty verification from the projects list
+                    After adding, request faculty verification from the projects list
                   </p>
                 </div>
-
               </form>
             </div>
           )}
-
         </main>
       </div>
     </div>
